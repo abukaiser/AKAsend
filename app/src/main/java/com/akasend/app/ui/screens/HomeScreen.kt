@@ -1,5 +1,6 @@
 package com.akasend.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,8 +47,14 @@ fun HomeScreen(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.padding(top = 8.dp)) {
-            Text("AKAsend", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { heading() })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painterResource(R.drawable.akasend_logo), contentDescription = null,
+                    modifier = Modifier.height(56.dp).padding(end = 12.dp),
+                )
+                Text("AKAsend", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics { heading() })
+            }
             Text("Send files directly between phones over Wi-Fi or Bluetooth. No internet, accounts or cloud.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
