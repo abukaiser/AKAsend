@@ -128,6 +128,10 @@ You need JDK 17 or newer (21 recommended) and an Android SDK with platform 36. P
 
 `.github/workflows/android.yml` runs `./gradlew lintDebug testDebugUnitTest assembleDebug` on pull requests, on pushes to `main` and `claude/**`, and when started manually. It runs with `contents: read` only and uploads the **AKAsend-debug** artifact, which contains the APK and its SHA-256 checksum.
 
+## Publishing the test build
+
+**Actions → Publish test build → Run workflow** builds and verifies the debug APK, then publishes it as a GitHub **pre-release** named `v<version>-test`, with the APK and its SHA-256 attached. Running it again for the same version replaces the files. Only the publish job has write access.
+
 ## Signed release builds
 
 `.github/workflows/release.yml` runs when you push a tag such as `v1.0.0` (the tag must match `versionName`), or when you start it manually from the Actions tab with a tag as input.

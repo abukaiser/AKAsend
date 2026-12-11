@@ -1,0 +1,81 @@
+name: Publish test build
+
+# Manually publishes the debug (TEST) APK as a GitHub pre-release.
+# For signed production releases use "Signed release" (release.yml) instead.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify test APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Lint, test and build
+        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+      - name: Version, verify and checksum
+        id: meta
+        run: |
+          VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          TAG="v${VERSION_NAME}-test"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          APK="AKAsend-${VERSION_NAME}-test.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/$APK"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --verbose --print-certs "out/$APK" | tee out/signature.txt
+          cd out && sha256sum "$APK" > "$APK.sha256" && cat "$APK.sha256" && rm signature.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AKAsend-test-release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Publish pre-release
+    needs: build
+    runs-on: ubuntu-latest
+    # Write access is scoped to this job only.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: AKAsend-test-release
+          path: out
+      - name: Create or update pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          SUM=$(cut -d' ' -f1 out/*.sha256)
+          cat > notes.md <<NOTES
+          **TEST BUILD: not a signed release.** Installs as "AKAsend Test" (com.akasend.app.debug), signed with the shared test key. Requires Android 10 or newer.
+
+          APK SHA-256: \`$SUM\`
+
+          Built and verified by $RUN_URL. Install the same APK on both phones; see the README for setup and testing.
+          NOTES
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file notes.md --prerelease --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "AKAsend $TAG (test build)" --notes-file notes.md --prerelease
+          fi
