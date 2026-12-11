@@ -45,7 +45,8 @@ jobs:
           sha256sum AKAsend-debug.apk > AKAsend-debug.apk.sha256
           cat AKAsend-debug.apk.sha256
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$BT/apksigner" verify --print-certs AKAsend-debug.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
+          echo "Using $BT"
+          "$BT/apksigner" verify --verbose --print-certs AKAsend-debug.apk
 
       - name: Upload debug APK (TEST BUILD)
         uses: actions/upload-artifact@v7
