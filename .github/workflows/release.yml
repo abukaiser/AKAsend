@@ -1,0 +1,119 @@
+name: Signed release
+
+# Runs on a version tag (v1.2.3) or manually. Publishing requires the signing secrets below:
+#   AKASEND_KEYSTORE_BASE64   base64 of your release keystore (.jks / .p12)
+#   AKASEND_KEYSTORE_PASSWORD
+#   AKASEND_KEY_ALIAS
+#   AKASEND_KEY_PASSWORD
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create, e.g. v1.0.0 (must match versionName)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::Tag must look like v1.2.3"; exit 1; fi
+          VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          if [ "v$VERSION_NAME" != "$TAG" ]; then echo "::error::Tag $TAG does not match versionName $VERSION_NAME"; exit 1; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Check signing secrets
+        env:
+          KS: ${{ secrets.AKASEND_KEYSTORE_BASE64 }}
+          KSP: ${{ secrets.AKASEND_KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.AKASEND_KEY_ALIAS }}
+          KP: ${{ secrets.AKASEND_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KSP" ] || [ -z "$KA" ] || [ -z "$KP" ]; then
+            echo "::error::Release signing is not configured. Add AKASEND_KEYSTORE_BASE64, AKASEND_KEYSTORE_PASSWORD, AKASEND_KEY_ALIAS and AKASEND_KEY_PASSWORD as repository secrets (see README)."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Build signed release
+        env:
+          KS: ${{ secrets.AKASEND_KEYSTORE_BASE64 }}
+          AKASEND_KEYSTORE_PASSWORD: ${{ secrets.AKASEND_KEYSTORE_PASSWORD }}
+          AKASEND_KEY_ALIAS: ${{ secrets.AKASEND_KEY_ALIAS }}
+          AKASEND_KEY_PASSWORD: ${{ secrets.AKASEND_KEY_PASSWORD }}
+        run: |
+          umask 077
+          export AKASEND_KEYSTORE_PATH="$RUNNER_TEMP/akasend-release.keystore"
+          printf '%s' "$KS" | base64 --decode > "$AKASEND_KEYSTORE_PATH"
+          trap 'rm -f "$AKASEND_KEYSTORE_PATH"' EXIT
+          ./gradlew --no-daemon lintRelease testReleaseUnitTest assembleRelease
+
+      - name: Verify signature and checksum
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK" || { echo "::error::Signed APK not produced"; exit 1; }
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee verify.txt
+          if grep -q "AKAsend Debug TEST ONLY" verify.txt; then echo "::error::Release APK is signed with the test key"; exit 1; fi
+          mkdir -p out
+          cp "$APK" "out/AKAsend-$TAG.apk"
+          cd out && sha256sum "AKAsend-$TAG.apk" > "AKAsend-$TAG.apk.sha256" && cat "AKAsend-$TAG.apk.sha256"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AKAsend-release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    # Write access is scoped to this job only.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: AKAsend-release
+          path: out
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release create "$TAG" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "AKAsend $TAG" \
+            --notes "Signed release APK. Verify the download with the attached SHA-256 checksum."

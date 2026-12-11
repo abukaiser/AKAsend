@@ -1,0 +1,68 @@
+name: Android CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+# Least privilege: this workflow only reads the repository and uploads an artifact.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Lint, unit tests, debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Also validates the Gradle wrapper JAR checksum.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint, test and build
+        run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+
+      - name: Name APK and compute checksum
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/AKAsend-debug.apk
+          cd out
+          sha256sum AKAsend-debug.apk > AKAsend-debug.apk.sha256
+          cat AKAsend-debug.apk.sha256
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs AKAsend-debug.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
+
+      - name: Upload debug APK (TEST BUILD)
+        uses: actions/upload-artifact@v7
+        with:
+          name: AKAsend-debug
+          path: |
+            out/AKAsend-debug.apk
+            out/AKAsend-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 7
