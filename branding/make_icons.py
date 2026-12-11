@@ -19,7 +19,6 @@ logo = Image.fromarray(rgba, "RGBA")
 bbox = Image.fromarray((a > 0.05).astype(np.uint8) * 255).getbbox()
 logo = logo.crop(bbox)
 print("cropped", logo.size)
-logo.save("logo_transparent.png")
 
 dens = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 def fit(img, box):
