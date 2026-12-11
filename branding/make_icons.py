@@ -20,6 +20,7 @@ bbox = Image.fromarray((a > 0.05).astype(np.uint8) * 255).getbbox()
 logo = logo.crop(bbox)
 print("cropped", logo.size)
 
+LOGO_WIDTH_DP = 63
 dens = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 def fit(img, box):
     w, h = img.size; s = min(box / w, box / h)
@@ -28,8 +29,8 @@ for name, d in dens.items():
     size = round(108 * d)
     out = os.path.join(res, f"mipmap-{name}"); os.makedirs(out, exist_ok=True)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    # Whole logo box must fit in the 66dp safe circle: half-diagonal <= 33dp.
-    w, h = logo.size; k = (2 * 33 * d) / ((w * w + h * h) ** 0.5)
+    # Match the other AKA app icons: logo spans ~88% of the visible 72dp tile (63dp wide).
+    w, h = logo.size; k = (LOGO_WIDTH_DP * d) / w
     f = logo.resize((round(w * k), round(h * k)), Image.LANCZOS); canvas.alpha_composite(f, ((size - f.width) // 2, (size - f.height) // 2))
     canvas.save(os.path.join(out, "ic_launcher_foreground.png"), optimize=True)
     # Themed (monochrome) icon: opaque silhouette of the logo.
