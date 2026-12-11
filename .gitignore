@@ -13,3 +13,4 @@ build/
 release.keystore
 keystore.properties
 !app/debug.keystore
+dist/
