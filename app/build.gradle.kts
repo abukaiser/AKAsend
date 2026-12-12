@@ -18,7 +18,7 @@ val hasReleaseSigning = listOf(releaseKeystorePath, releaseKeystorePassword, rel
 
 // The app version. Change only versionName; versionCode follows from it (1.1.0 → 10100), so every
 // new version installs over the previous one (in-app updates need a higher versionCode).
-val appVersionName = "1.1.0"
+val appVersionName = "1.1.1"
 val appVersionCode = appVersionName.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 
 android {
