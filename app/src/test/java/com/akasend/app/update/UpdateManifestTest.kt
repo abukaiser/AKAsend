@@ -50,7 +50,7 @@ class UpdateManifestTest {
     }
 
     @Test fun whatsNewSinceAVersion() {
-        val notes = notesSince("1.0.0", "1.1.0-test")
-        assertEquals(listOf("1.1.0"), notes.map { it.version })
+        assertEquals(listOf("1.1.0"), notesSince("1.0.0", "1.1.0-test").map { it.version })
+        assertEquals(listOf("1.1.1", "1.1.0"), notesSince("1.0.0", "1.1.1").map { it.version })
     }
 }

@@ -5,6 +5,10 @@ data class VersionNotes(val version: String, val items: List<String>)
 
 val WHATS_NEW = listOf(
     VersionNotes(
+        "1.1.1",
+        listOf("Settings → Updates no longer has the “All versions on GitHub” link."),
+    ),
+    VersionNotes(
         "1.1.0",
         listOf(
             "New ⋮ menu at the top right: Settings, Check for updates, About AKAsend and About the developer.",

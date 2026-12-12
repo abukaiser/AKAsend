@@ -1,6 +1,5 @@
 package com.akasend.app.ui.screens
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,10 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
 import com.akasend.app.BuildConfig
 import com.akasend.app.R
-import com.akasend.app.update.AppInfo
 import com.akasend.app.update.UpdateInfo
 import com.akasend.app.update.UpdateManager
 import com.akasend.app.update.VersionNotes
@@ -57,7 +54,6 @@ fun UpdatesSection(
     updates: UpdateManager,
     onOpen: (Route) -> Unit,
 ) {
-    val context = LocalContext.current
     val info = state.info
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SurfaceCard {
@@ -106,9 +102,6 @@ fun UpdatesSection(
 
         SettingsGroup {
             ListRow(painterResource(R.drawable.ic_history), "Version history", "What changed in each version") { onOpen(Route.VERSION_HISTORY) }
-            ListRow(painterResource(R.drawable.ic_download), "All versions on GitHub", "Opens ${AppInfo.RELEASES_URL.removePrefix("https://")}") {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, AppInfo.RELEASES_URL.toUri())) }
-            }
         }
     }
 }

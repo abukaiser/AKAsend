@@ -141,7 +141,7 @@ The ⋮ (three dots) button at the top right of Home opens **Settings**, **Check
 | Received files | AKAsend storage or a folder you choose |
 | Appearance | System, light or dark theme |
 | History & privacy | Clear history; what stays on the phone |
-| Updates | Check for updates, in-app update, *Check automatically*, version history, all versions on GitHub |
+| Updates | Check for updates, in-app update, *Check automatically*, version history |
 | Help & about | Report a problem (e-mail with version and device), About AKAsend, About the developer |
 
 App and developer details are in `update/AppInfo.kt`; release notes in `update/WhatsNew.kt`.
