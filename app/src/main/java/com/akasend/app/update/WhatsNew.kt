@@ -5,6 +5,10 @@ data class VersionNotes(val version: String, val items: List<String>)
 
 val WHATS_NEW = listOf(
     VersionNotes(
+        "1.1.2",
+        listOf("The QR code on the Receive screen is now shown full size, so it is easy to scan."),
+    ),
+    VersionNotes(
         "1.1.1",
         listOf("Settings → Updates no longer has the “All versions on GitHub” link."),
     ),
