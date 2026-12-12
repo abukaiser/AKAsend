@@ -31,7 +31,7 @@ jobs:
       - name: Version, verify and checksum
         id: meta
         run: |
-          VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          VERSION_NAME=$(grep -oE 'appVersionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
           TAG="v${VERSION_NAME}-test"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p out

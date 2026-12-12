@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +15,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,22 +66,44 @@ import com.akasend.app.ui.screens.NOTIFICATION_PERMISSION
 import com.akasend.app.ui.screens.ReceiveScreen
 import com.akasend.app.ui.screens.ScannerScreen
 import com.akasend.app.ui.screens.SendScreen
+import com.akasend.app.ui.screens.AboutDeveloperScreen
+import com.akasend.app.ui.screens.AboutScreen
+import com.akasend.app.ui.screens.AppearanceSection
+import com.akasend.app.ui.screens.DeviceNameSection
+import com.akasend.app.ui.screens.HelpSection
+import com.akasend.app.ui.screens.HistoryPrivacySection
+import com.akasend.app.ui.screens.ReceivedFilesSection
 import com.akasend.app.ui.screens.SettingsScreen
+import com.akasend.app.ui.screens.UpdateAvailableDialog
+import com.akasend.app.ui.screens.UpdatedNoticeDialog
+import com.akasend.app.ui.screens.UpdatesSection
+import com.akasend.app.ui.screens.VersionHistoryScreen
+import com.akasend.app.update.notesSince
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Route(val title: String) { HOME("AKAsend"), SEND("Send"), RECEIVE("Receive"), HISTORY("History"), SETTINGS("Settings") }
+enum class Route(val title: String) {
+    HOME("AKAsend"), SEND("Send"), RECEIVE("Receive"), HISTORY("History"), SETTINGS("Settings"),
+    SETTINGS_DEVICE("Device name"), SETTINGS_FILES("Received files"), SETTINGS_APPEARANCE("Appearance"),
+    SETTINGS_HISTORY("History & privacy"), SETTINGS_UPDATES("Updates"), SETTINGS_HELP("Help & about"),
+    VERSION_HISTORY("Version history"), ABOUT("About AKAsend"), ABOUT_DEVELOPER("About the developer"),
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppRoot(app: AkasendApp, route: Route, onRoute: (Route) -> Unit) {
+fun AppRoot(app: AkasendApp, route: Route, onRoute: (Route) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by app.controller.state.collectAsStateWithLifecycle()
     val history by app.history.entries.collectAsStateWithLifecycle()
     val selection by app.selection.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
+    val update by app.updates.state.collectAsStateWithLifecycle()
+    val updatedFrom by app.updatedFrom.collectAsStateWithLifecycle()
+    var menuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { app.updates.checkOnStart() }
 
     var sendTransport by rememberSaveable { mutableStateOf(app.controller.lastSend?.transport ?: Transport.WIFI) }
     var receiveTransport by rememberSaveable { mutableStateOf(Transport.WIFI) }
@@ -157,7 +193,14 @@ fun AppRoot(app: AkasendApp, route: Route, onRoute: (Route) -> Unit) {
         return
     }
 
-    BackHandler(enabled = route != Route.HOME) { onRoute(Route.HOME) }
+    BackHandler(enabled = route != Route.HOME) { onBack() }
+
+    // "Update available" (automatic check) – never on top of a transfer.
+    if (update.showPopup && !state.isActive) UpdateAvailableDialog(update, app.updates)
+    updatedFrom?.let { from ->
+        UpdatedNoticeDialog(from, notesSince(from, app.updates.currentVersion)) { app.updatedFrom.value = null }
+    }
+    val updateAvailable = update.info?.takeIf { it.hasUpdate }?.latest
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -165,14 +208,28 @@ fun AppRoot(app: AkasendApp, route: Route, onRoute: (Route) -> Unit) {
             TopAppBar(
                 title = { Text(route.title) },
                 navigationIcon = {
-                    if (route != Route.HOME) IconButton(onClick = { onRoute(Route.HOME) }) {
+                    if (route != Route.HOME) IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
                     if (route == Route.HOME) {
                         IconButton(onClick = { onRoute(Route.HISTORY) }) { Icon(painterResource(R.drawable.ic_history), contentDescription = "History") }
-                        IconButton(onClick = { onRoute(Route.SETTINGS) }) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                BadgedBox(badge = { if (updateAvailable != null) Badge() }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                                }
+                            }
+                            MainMenu(
+                                expanded = menuOpen, updateAvailable = updateAvailable, onDismiss = { menuOpen = false },
+                                onChoose = { r ->
+                                    menuOpen = false
+                                    if (r == Route.SETTINGS_UPDATES && !update.checking && update.progress == null && update.ready == null) app.updates.check()
+                                    onRoute(r)
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -197,10 +254,36 @@ fun AppRoot(app: AkasendApp, route: Route, onRoute: (Route) -> Unit) {
                     if (app.controller.startReceive(t)) TransferService.start(context)
                 }
                 Route.HISTORY -> HistoryScreen(history, onClear = app.history::clear, onRetry = { retrySend() }, canRetry = ::canRetry)
-                Route.SETTINGS -> SettingsScreen(
-                    settings, app.storage, app.settings::setDeviceName, app.settings::setDestination, app.settings::setTheme, app.history::clear,
-                )
+                Route.SETTINGS -> SettingsScreen(updateAvailable, onRoute)
+                Route.SETTINGS_DEVICE -> DeviceNameSection(settings, app.settings::setDeviceName)
+                Route.SETTINGS_FILES -> ReceivedFilesSection(settings, app.storage, app.settings::setDestination)
+                Route.SETTINGS_APPEARANCE -> AppearanceSection(settings, app.settings::setTheme)
+                Route.SETTINGS_HISTORY -> HistoryPrivacySection(app.history::clear)
+                Route.SETTINGS_UPDATES -> UpdatesSection(update, settings.autoUpdateCheck, app.settings::setAutoUpdateCheck, app.updates, onRoute)
+                Route.SETTINGS_HELP -> HelpSection(onRoute)
+                Route.VERSION_HISTORY -> VersionHistoryScreen()
+                Route.ABOUT -> AboutScreen(onRoute)
+                Route.ABOUT_DEVELOPER -> AboutDeveloperScreen()
             }
         }
+    }
+}
+
+/** The ⋮ (three dots) menu at the top right of Home, like AKAalumni's header menu. */
+@Composable
+private fun MainMenu(expanded: Boolean, updateAvailable: String?, onDismiss: () -> Unit, onChoose: (Route) -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        @Composable
+        fun item(icon: ImageVector, label: String, route: Route, highlight: Boolean = false) = DropdownMenuItem(
+            text = { Text(label, color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+            leadingIcon = { Icon(icon, contentDescription = null, tint = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
+            onClick = { onChoose(route) },
+        )
+        item(Icons.Filled.Settings, "Settings", Route.SETTINGS)
+        item(Icons.Filled.Refresh, updateAvailable?.let { "Update to $it" } ?: "Check for updates", Route.SETTINGS_UPDATES, highlight = updateAvailable != null)
+        HorizontalDivider()
+        item(Icons.Filled.Email, "Report a problem", Route.SETTINGS_HELP)
+        item(Icons.Filled.Info, "About AKAsend", Route.ABOUT)
+        item(Icons.Filled.Person, "About the developer", Route.ABOUT_DEVELOPER)
     }
 }

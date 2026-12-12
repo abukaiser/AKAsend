@@ -1,0 +1,188 @@
+# Builds AKAsend and publishes it to the public abukaiser/AKAsend-releases repository (APKs only,
+# no code). The app's "Check for updates" (Settings → Updates) reads latest.json from the latest
+# release there, downloads the APK of its own channel and installs it.
+#
+# Run it from GitHub: Actions → "Publish APK release" → Run workflow.
+# Before running: raise appVersionName in app/build.gradle.kts (and add notes in update/WhatsNew.kt).
+#
+# Needs the repository secret RELEASES_TOKEN: a fine-grained token with
+# "Contents: Read and write" on abukaiser/AKAsend-releases.
+#
+# Channels:
+#   test    – debug build "AKAsend Test" (com.akasend.app.debug), shared test key. Always built.
+#   release – signed build "AKAsend" (com.akasend.app). Only built when the AKASEND_KEYSTORE_* /
+#             AKASEND_KEY_* secrets exist (see release.yml).
+name: Publish APK release
+
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: "Replace the APKs if this version was already published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-apk-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, verify and describe APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(grep -oE 'appVersionName = "[^"]+"' app/build.gradle.kts | cut -d'"' -f2)
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::appVersionName '$VERSION' must look like 1.2.3"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing AKAsend $VERSION"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint, test and build
+        env:
+          KS: ${{ secrets.AKASEND_KEYSTORE_BASE64 }}
+          AKASEND_KEYSTORE_PASSWORD: ${{ secrets.AKASEND_KEYSTORE_PASSWORD }}
+          AKASEND_KEY_ALIAS: ${{ secrets.AKASEND_KEY_ALIAS }}
+          AKASEND_KEY_PASSWORD: ${{ secrets.AKASEND_KEY_PASSWORD }}
+        run: |
+          TASKS="lintDebug testDebugUnitTest assembleDebug"
+          if [ -n "$KS" ] && [ -n "$AKASEND_KEYSTORE_PASSWORD" ] && [ -n "$AKASEND_KEY_ALIAS" ] && [ -n "$AKASEND_KEY_PASSWORD" ]; then
+            umask 077
+            export AKASEND_KEYSTORE_PATH="$RUNNER_TEMP/akasend-release.keystore"
+            printf '%s' "$KS" | base64 --decode > "$AKASEND_KEYSTORE_PATH"
+            trap 'rm -f "$AKASEND_KEYSTORE_PATH"' EXIT
+            TASKS="$TASKS lintRelease assembleRelease"
+            echo "Release signing secrets found: building the test and the signed release APK."
+          else
+            unset AKASEND_KEYSTORE_PASSWORD AKASEND_KEY_ALIAS AKASEND_KEY_PASSWORD
+            echo "No release signing secrets: building the test APK only."
+          fi
+          ./gradlew --no-daemon $TASKS
+
+      - name: Verify signatures, write latest.json
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REPO: abukaiser/AKAsend-releases
+        run: |
+          mkdir -p out
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          cp app/build/outputs/apk/debug/app-debug.apk "out/AKAsend-$VERSION-test.apk"
+          "$BT/apksigner" verify --print-certs "out/AKAsend-$VERSION-test.apk"
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "out/AKAsend-$VERSION.apk"
+            "$BT/apksigner" verify --print-certs "out/AKAsend-$VERSION.apk" | tee verify.txt
+            if grep -q "AKAsend Debug TEST ONLY" verify.txt; then echo "::error::Release APK is signed with the test key"; exit 1; fi
+          fi
+          python3 - "$VERSION" "$REPO" <<'PY'
+          import hashlib, json, os, sys
+          version, repo = sys.argv[1], sys.argv[2]
+          assets = []
+          for name in sorted(os.listdir("out")):
+              if not name.endswith(".apk"):
+                  continue
+              path = os.path.join("out", name)
+              sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
+              assets.append({
+                  "name": name,
+                  "size": os.path.getsize(path),
+                  "url": f"https://github.com/{repo}/releases/download/v{version}/{name}",
+                  "sha256": sha,
+                  "channel": "test" if name.endswith("-test.apk") else "release",
+              })
+              open(path + ".sha256", "w").write(f"{sha}  {name}\n")
+          json.dump({"version": version, "assets": assets}, open("out/latest.json", "w"), indent=1)
+          PY
+          cat out/latest.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AKAsend-apk-release
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish to AKAsend-releases
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: AKAsend-apk-release
+          path: out
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+          REPLACE: ${{ inputs.replace }}
+          REPO: abukaiser/AKAsend-releases
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Repository secret RELEASES_TOKEN is missing, so phones can't find this version. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          TAG="v$VERSION"
+
+          # A release needs at least one commit: give an empty releases repository a README first.
+          if ! gh api "repos/$REPO/commits?per_page=1" > /dev/null 2>&1; then
+            printf '# AKAsend releases\n\nAPKs of the AKAsend app (no code). The app checks this repository for updates.\n' > README.md
+            gh api -X PUT "repos/$REPO/contents/README.md" -f message="Add README" -f content="$(base64 -w0 README.md)" > /dev/null
+            echo "Initialised $REPO with a README."
+          fi
+
+          {
+            echo "AKAsend $VERSION for Android 10 or newer."
+            echo
+            echo "**Update inside the app:** ⋮ → Check for updates. Or download the APK below, open it and allow \"Install unknown apps\"."
+            echo
+            for f in out/*.sha256; do
+              name=$(basename "$f" .sha256)
+              case "$name" in
+                *-test.apk) echo "- \`$name\`: **test build** \"AKAsend Test\" (com.akasend.app.debug), signed with the shared test key" ;;
+                *) echo "- \`$name\`: signed release \"AKAsend\" (com.akasend.app)" ;;
+              esac
+              echo "  SHA-256: \`$(cut -d' ' -f1 "$f")\`"
+            done
+            echo
+            echo "Built and verified by $RUN_URL"
+          } > notes.md
+
+          FILES=(out/*.apk out/*.sha256 out/latest.json)
+          if gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
+            if [ "$REPLACE" != "true" ]; then
+              echo "::error::$TAG is already published. Raise appVersionName in app/build.gradle.kts, or run again with 'Replace' ticked."
+              exit 1
+            fi
+            gh release upload "$TAG" "${FILES[@]}" --clobber -R "$REPO"
+            gh release edit "$TAG" --notes-file notes.md --latest -R "$REPO"
+          else
+            gh release create "$TAG" "${FILES[@]}" -R "$REPO" \
+              --title "AKAsend $TAG" \
+              --notes-file notes.md \
+              --latest
+          fi
+          echo "Published: https://github.com/$REPO/releases/tag/$TAG"

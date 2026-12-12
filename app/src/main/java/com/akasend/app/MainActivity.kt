@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
@@ -23,6 +24,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val RouteStackSaver = listSaver<List<Route>, String>(
+    save = { stack -> stack.map { it.name } },
+    restore = { names -> names.mapNotNull { n -> Route.entries.firstOrNull { it.name == n } }.ifEmpty { listOf(Route.HOME) } },
+)
+
 class MainActivity : ComponentActivity() {
     private val app get() = application as AkasendApp
     /** Set when files arrive via the Share menu, so the UI jumps to Send. */
@@ -34,13 +40,22 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleShare(intent)
         setContent {
             val settings by app.settings.state.collectAsStateWithLifecycle()
-            var route by rememberSaveable { mutableStateOf(Route.HOME) }
+            // Small back stack: Home → Settings → a settings page → About … ; Back goes one step up.
+            var stack by rememberSaveable(stateSaver = RouteStackSaver) { mutableStateOf(listOf(Route.HOME)) }
+            fun go(r: Route) {
+                stack = when {
+                    r == Route.HOME -> listOf(Route.HOME)
+                    r == stack.last() -> stack
+                    r in stack -> stack.subList(0, stack.indexOf(r) + 1)
+                    else -> stack + r
+                }
+            }
             val shared by sharedRoute.collectAsStateWithLifecycle()
             LaunchedEffect(shared) {
-                shared?.let { route = it; sharedRoute.value = null }
+                shared?.let { go(Route.HOME); go(it); sharedRoute.value = null }
             }
             AkasendTheme(settings.theme) {
-                AppRoot(app, route) { route = it }
+                AppRoot(app, stack.last(), ::go) { stack = stack.dropLast(1).ifEmpty { listOf(Route.HOME) } }
             }
         }
     }
