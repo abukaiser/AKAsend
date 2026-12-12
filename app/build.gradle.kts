@@ -16,6 +16,11 @@ val releaseKeyPassword: String? = System.getenv("AKASEND_KEY_PASSWORD")
 val hasReleaseSigning = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() }
 
+// The app version. Change only versionName; versionCode follows from it (1.1.0 → 10100), so every
+// new version installs over the previous one (in-app updates need a higher versionCode).
+val appVersionName = "1.1.0"
+val appVersionCode = appVersionName.split('.').map { it.toInt() }.let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+
 android {
     namespace = "com.akasend.app"
     compileSdk = 36
@@ -24,8 +29,8 @@ android {
         applicationId = "com.akasend.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {

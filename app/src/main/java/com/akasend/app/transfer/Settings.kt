@@ -17,6 +17,8 @@ data class AppSettings(
     val deviceName: String,
     val destination: Destination,
     val theme: ThemeMode,
+    /** Look for a new version on GitHub when the app starts (the app's only internet use). */
+    val autoUpdateCheck: Boolean,
 )
 
 class SettingsStore(private val context: Context) {
@@ -34,6 +36,7 @@ class SettingsStore(private val context: Context) {
             deviceName = prefs.getString(KEY_NAME, null)?.takeIf { it.isNotBlank() } ?: defaultName(),
             destination = if (tree != null) Destination.Folder(tree) else Destination.AppStorage,
             theme = runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, ThemeMode.SYSTEM.name)!!) }.getOrDefault(ThemeMode.SYSTEM),
+            autoUpdateCheck = prefs.getBoolean(KEY_AUTO_UPDATE, true),
         )
     }
 
@@ -50,9 +53,17 @@ class SettingsStore(private val context: Context) {
 
     fun setTheme(t: ThemeMode) { prefs.edit { putString(KEY_THEME, t.name) }; _state.value = read() }
 
+    fun setAutoUpdateCheck(on: Boolean) { prefs.edit { putBoolean(KEY_AUTO_UPDATE, on) }; _state.value = read() }
+
+    /** Version that ran last time (for the "AKAsend was updated" notice); null on a fresh install. */
+    fun lastRunVersion(): String? = prefs.getString(KEY_LAST_VERSION, null)
+    fun setLastRunVersion(v: String) = prefs.edit { putString(KEY_LAST_VERSION, v) }
+
     companion object {
         private const val KEY_NAME = "device_name"
         private const val KEY_TREE = "destination_tree"
         private const val KEY_THEME = "theme"
+        private const val KEY_AUTO_UPDATE = "auto_update_check"
+        private const val KEY_LAST_VERSION = "last_run_version"
     }
 }

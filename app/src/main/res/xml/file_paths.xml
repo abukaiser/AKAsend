@@ -2,4 +2,6 @@
 <!-- Only verified, finalized files are shareable. Staging (noBackupFilesDir) is never exposed. -->
 <paths>
     <files-path name="received" path="received/" />
+    <!-- Downloaded, verified update APK, handed to Android's installer. -->
+    <cache-path name="updates" path="updates/" />
 </paths>
