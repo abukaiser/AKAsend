@@ -33,24 +33,39 @@ bbox = Image.fromarray((a > 0.05).astype(np.uint8) * 255).getbbox()
 logo = logo.crop(bbox)
 print("cropped", logo.size)
 
-# Largest side of the logo, in dp. The visible launcher shape can be as small as a 66dp circle, so
-# a near-square logo must stay well inside it.
-LOGO_SIZE_DP = 50
+# Adaptive icon layers are 108dp square (1024 px masters). The cropped logo is centred and fitted,
+# by its larger side, inside a 525 x 525 box on a 1024 x 1024 canvas: the same proportion at every
+# density, so it stays well inside even a 66dp circle mask.
+MASTER, BOX = 1024, 525
+# Background layer: plain milk-white (keep in step with ic_launcher_background in values/colors.xml).
+BACKGROUND = (0xFF, 0xFD, 0xF7)
 dens = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
 def fit(img, box):
     w, h = img.size; s = min(box / w, box / h)
     return img.resize((max(1, round(w * s)), max(1, round(h * s))), Image.LANCZOS)
+def layers(size):
+    """Foreground (transparent, logo only) and monochrome (white silhouette) at size x size px."""
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    f = fit(logo, size * BOX / MASTER)
+    canvas.alpha_composite(f, ((size - f.width) // 2, (size - f.height) // 2))
+    al = np.asarray(canvas)[..., 3]
+    mono = np.zeros((size, size, 4), np.uint8); mono[..., :3] = 255; mono[..., 3] = np.where(al > 128, 255, 0)
+    return canvas, Image.fromarray(mono, "RGBA")
 for name, d in dens.items():
     size = round(108 * d)
     out = os.path.join(res, f"mipmap-{name}"); os.makedirs(out, exist_ok=True)
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    w, h = logo.size; k = (LOGO_SIZE_DP * d) / max(w, h)
-    f = logo.resize((round(w * k), round(h * k)), Image.LANCZOS); canvas.alpha_composite(f, ((size - f.width) // 2, (size - f.height) // 2))
-    canvas.save(os.path.join(out, "ic_launcher_foreground.png"), optimize=True)
-    # Themed (monochrome) icon: opaque silhouette of the logo.
-    al = np.asarray(canvas)[..., 3]
-    mono = np.zeros((size, size, 4), np.uint8); mono[..., :3] = 255; mono[..., 3] = np.where(al > 128, 255, 0)
-    Image.fromarray(mono, "RGBA").save(os.path.join(out, "ic_launcher_monochrome.png"), optimize=True)
+    fg, mono = layers(size)
+    fg.save(os.path.join(out, "ic_launcher_foreground.png"), optimize=True)
+    mono.save(os.path.join(out, "ic_launcher_monochrome.png"), optimize=True)
+# 1024 x 1024 masters of the three layers (for stores, websites and other uses).
+md = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon"); os.makedirs(md, exist_ok=True)
+fg, mono = layers(MASTER)
+fg.save(os.path.join(md, "ic_launcher_foreground.png"), optimize=True)
+mono.save(os.path.join(md, "ic_launcher_monochrome.png"), optimize=True)
+Image.new("RGB", (MASTER, MASTER), BACKGROUND).save(os.path.join(md, "ic_launcher_background.png"), optimize=True)
+full = Image.new("RGBA", (MASTER, MASTER), BACKGROUND + (255,)); full.alpha_composite(fg)
+full.convert("RGB").save(os.path.join(md, "ic_launcher_full.png"), optimize=True)
+print("logo box", fit(logo, BOX).size)
 # In-app header logo
 nd = os.path.join(res, "drawable-nodpi"); os.makedirs(nd, exist_ok=True)
 fit(logo, 720).save(os.path.join(nd, "akasend_logo.webp"), "WEBP", quality=90, method=6)

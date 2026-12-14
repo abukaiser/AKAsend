@@ -5,6 +5,10 @@ data class VersionNotes(val version: String, val items: List<String>)
 
 val WHATS_NEW = listOf(
     VersionNotes(
+        "1.1.4",
+        listOf("Refreshed app icon: the AKAsend logo is larger and centred on a milk-white background, and the themed (monochrome) icon matches it."),
+    ),
+    VersionNotes(
         "1.1.3",
         listOf("New AKAsend logo on the app icon, the Home screen and About AKAsend."),
     ),
