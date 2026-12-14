@@ -220,4 +220,4 @@ These checks need real devices and weren't run in CI. For each successful transf
 
 ## Branding
 
-The launcher icon and the Home-screen logo are generated from `branding/akasend_logo_source.jpg` by `branding/make_icons.py`. The script removes the white background, fits the logo inside the adaptive-icon safe zone, and writes the foreground and themed (monochrome) layers for every density. To change the logo, replace the source image and run `python3 branding/make_icons.py branding/akasend_logo_source.jpg app/src/main/res`.
+The launcher icon and the Home-screen logo are generated from `branding/akasend_logo_source.png` by `branding/make_icons.py`. The script removes the white background, fits the logo inside the adaptive-icon safe zone, and writes the foreground and themed (monochrome) layers for every density. To change the logo, replace the source image and run `python3 branding/make_icons.py branding/akasend_logo_source.png app/src/main/res`.
